@@ -190,17 +190,9 @@ public static class ResolutionConfigurator
         try
         {
             int cap = LargestAcceptedCap();
-            int settingsCap = SilksongPatches.Settings.GetInt("target_fps", 0);
 
             int stored = PlayerPrefs.GetInt(PREF_FRAME_CAP, -1);
-            if (settingsCap > 0)
-            {
-                cap = settingsCap;
-                stored = settingsCap;
-                PlayerPrefs.SetInt(PREF_FRAME_CAP, cap);
-                Debug.Log($"[ResolutionConfigurator] frame cap overridden by settings -> {cap}");
-            }
-            else if (stored <= 0)
+            if (stored <= 0)
             {
                 // Still written, so the options menu shows something true when
                 // it reads the pref fresh. Not relied on: see the note above.
@@ -338,15 +330,7 @@ static class ResolutionChoice
             {
                 try
                 {
-                    int overrideShort = SilksongPatches.Settings.GetInt("render_short_side", 0);
-                    if (overrideShort >= Floor)
-                    {
-                        _shortSide = overrideShort;
-                    }
-                    else
-                    {
-                        _shortSide = PlayerPrefs.GetInt(Pref, 0);
-                    }
+                    _shortSide = PlayerPrefs.GetInt(Pref, 0);
                     if (PlayerPrefs.HasKey(LegacyDefaultApplied))
                     {
                         PlayerPrefs.DeleteKey(LegacyDefaultApplied);
@@ -582,24 +566,7 @@ public class ResolutionMenuOptions : MonoBehaviour
     static float _lastOpen = -9999f;
 
     float _next;
-    float _nextLookup;
-    bool _sceneDirty = true;
     UnityEngine.UI.MenuResolutionSetting _opt;
-
-    void OnEnable()
-    {
-        UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnSceneLoaded;
-    }
-
-    void OnDisable()
-    {
-        UnityEngine.SceneManagement.SceneManager.sceneLoaded -= OnSceneLoaded;
-    }
-
-    void OnSceneLoaded(UnityEngine.SceneManagement.Scene s, UnityEngine.SceneManagement.LoadSceneMode m)
-    {
-        _sceneDirty = true;
-    }
 
     /// <summary>
     /// Is the resolution changing because the player is changing it?
@@ -644,12 +611,6 @@ public class ResolutionMenuOptions : MonoBehaviour
             // that owns it goes away.
             if (_opt == null)
             {
-                // Avoid walking all ~66k loaded Unity objects 4x/second during
-                // gameplay when no video-options menu exists. Re-scan immediately
-                // after a scene load, and otherwise at most once every 2 seconds.
-                if (!_sceneDirty && Time.unscaledTime < _nextLookup) return;
-                _sceneDirty = false;
-                _nextLookup = Time.unscaledTime + 2.0f;
                 var found = Resources.FindObjectsOfTypeAll<UnityEngine.UI.MenuResolutionSetting>();
                 for (int i = 0; i < found.Length; i++)
                 {
@@ -935,15 +896,7 @@ public class ResolutionGuard : MonoBehaviour
 
     static ResolutionGuard _instance;
     float _next;
-    float _nextWindowRefresh;
-    int _cachedWinLong, _cachedWinShort;
-    int _lastScreenW, _lastScreenH;
     bool _reported;
-
-    void OnApplicationFocus(bool focused)
-    {
-        if (focused) _nextWindowRefresh = 0f;
-    }
     // What the attempts below are about: a window, and the short side wanted in
     // it. Any change to either is a different problem and gets its own budget.
     int _forLong, _forShort, _forTarget;
@@ -968,23 +921,7 @@ public class ResolutionGuard : MonoBehaviour
         _next = Time.unscaledTime + CHECK_SECONDS;
 
         int winLong, winShort;
-        bool screenChanged = Screen.width != _lastScreenW || Screen.height != _lastScreenH;
-        if (_cachedWinLong <= 0 || screenChanged || Time.unscaledTime >= _nextWindowRefresh)
-        {
-            if (!ResolutionMenuOptions.TryWindow(out winLong, out winShort)) return;
-            _cachedWinLong = winLong;
-            _cachedWinShort = winShort;
-            _lastScreenW = Screen.width;
-            _lastScreenH = Screen.height;
-            // Re-poll Android WindowMetrics over JNI at most once every 5s when
-            // Screen dimensions have not changed (saves ~16 JNI crossings/sec).
-            _nextWindowRefresh = Time.unscaledTime + 5.0f;
-        }
-        else
-        {
-            winLong = _cachedWinLong;
-            winShort = _cachedWinShort;
-        }
+        if (!ResolutionMenuOptions.TryWindow(out winLong, out winShort)) return;
 
         if (!_reported)
         {

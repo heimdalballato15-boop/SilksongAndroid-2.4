@@ -11,8 +11,14 @@
     <!-- First-run extraction screen. -->
 
     <!-- Main launcher action buttons. -->
-    <string name="action_log_in">Log in</string>
-    <string name="action_log_in_as">Steam · Log out</string>
+    <string name="action_sign_in">Sign in</string>
+    <string name="action_signed_into">Signed into %1$s</string>
+    <string name="sign_in_pick_title">Sign in to</string>
+    <string name="sign_out_title">Sign out of %1$s?</string>
+    <string name="sign_out_message">Cloud saves stop syncing until you sign in again. The saves on this device are kept.</string>
+    <string name="sign_out_confirm">Sign out</string>
+    <string name="sign_in_expired_title">%1$s sign-in has expired</string>
+    <string name="sign_in_expired_message">%1$s no longer accepts the sign-in saved on this device, so cloud saves could not sync. You have been signed out; sign in again to keep syncing. The saves on this device are kept.</string>
     <string name="action_pull_saves">&#8595;  Download saves</string>
     <string name="action_pull_saves_busy">Download saves</string>
     <string name="action_push_saves">&#8593;  Upload saves</string>
@@ -24,6 +30,8 @@
 
     <!-- Settings screen. -->
     <string name="settings_title">Launcher settings</string>
+    <string name="settings_auto_launch">Launch game when the app opens</string>
+    <string name="settings_auto_launch_subtitle">Skip this menu and start the game straight away. Cloud saves are still downloaded first if that is on.</string>
     <string name="settings_auto_pull">Download cloud saves before launching</string>
     <string name="settings_auto_pull_subtitle">Download newer cloud saves right before the game starts.</string>
     <string name="settings_auto_push">Upload cloud saves after playing</string>
@@ -43,12 +51,20 @@
     <string name="settings_skip_intro_subtitle">Go straight to the main menu.</string>
 
     <string name="settings_clear_build">Reset and re-port</string>
-    <string name="settings_clear_build_subtitle">Delete the ported game and every setting, then build it again. Your saves and your Steam sign-in are kept.</string>
+    <string name="settings_clear_build_subtitle">Rebuild the game from scratch, or from new game files after a Silksong update. Saves and your Steam or GOG sign-in are kept.</string>
     <string name="settings_clear_build_title">Reset and re-port?</string>
-    <string name="settings_clear_build_message">This deletes the ported game and puts every setting — here and in the game — back to its default. It is then built again from the files already on this device, which takes 20–30 minutes.\n\nYou will be asked where the game\'s files are again. They are not deleted, so pointing at the same folder is all it takes.\n\nYour saves are not touched, the game is not downloaded again, and you stay signed in to Steam.</string>
+    <string name="settings_clear_build_message">Deletes the ported game and resets all settings, then builds it again (20–30 minutes).\n\nYour saves and your Steam or GOG sign-in are kept.</string>
+    <string name="settings_clear_build_remove_files">Also delete the game files\n(tick this when updating Silksong)</string>
     <string name="settings_clear_build_confirm">Reset and re-port</string>
     <string name="settings_clear_build_working">Resetting…</string>
     <string name="settings_clear_build_failed">Could not reset: %1$s</string>
+    <string name="settings_clear_cache">Clear build cache</string>
+    <string name="settings_clear_cache_title">Clear build cache?</string>
+    <string name="settings_clear_cache_message">Deletes the porting tools (Unity, the C++ compiler and the Android sysroot) and the compiled C++ cache.\n\nThe game stays installed and playable. The next time you port or rebuild, the tools are downloaded again (about 1.4 GB) and everything is compiled from scratch, so it will be a bit slower.</string>
+    <string name="settings_clear_cache_confirm">Clear cache</string>
+    <string name="settings_clear_cache_working">Clearing…</string>
+    <string name="settings_clear_cache_done">Freed %1$d MB.</string>
+    <string name="settings_clear_cache_failed">Could not clear the cache: %1$s</string>
     <string name="settings_cancel">Cancel</string>
 
     <string name="settings_back">Back</string>
@@ -60,94 +76,6 @@
     <string name="settings_wide_aspect_subtitle">Remove the black bars on screens that are not 16:9. Some scenes may look odd.</string>
     <string name="settings_direct_present">Direct present</string>
     <string name="settings_direct_present_subtitle">Lower input latency, especially at 60 Hz. Turn off if you see graphical glitches.</string>
-
-    <!-- Performance & visuals settings -->
-    <string name="settings_section_perf">Performance &amp; Visuals</string>
-    <string name="settings_perf_boost">90 FPS Booster (ADPF + GPU/GC tuning)</string>
-    <string name="settings_perf_boost_subtitle">Locks panel refresh rate, enables Android Performance Hints, trims Boehm GC slices, runs DarknessCamera at 1/4-res, and disables unused 3D features.</string>
-    <string name="settings_world_scale">World render scale (Native HUD)</string>
-    <string name="settings_world_scale_subtitle">Uses Silksong\'s built-in world scaler so masks, silk spool, map, and text stay 100% razor-sharp native resolution while boosting heavy Citadel scenes.</string>
-    <!-- Order matches SettingsStore.WorldScaleMode. -->
-    <string-array name="settings_world_scale_modes">
-        <item>Dynamic 90 FPS (Sharp HUD)</item>
-        <item>60% Smooth 75 FPS / 100% HUD</item>
-        <item>65% World / 100% HUD</item>
-        <item>75% World / 100% HUD</item>
-        <item>85% World / 100% HUD</item>
-        <item>100% Native World</item>
-    </string-array>
-    <string name="settings_shader_quality">Shader pipeline</string>
-    <string name="settings_shader_quality_subtitle">Mobile Optimized eliminates desktop GrabPass stalls on Adreno/Mali GPUs while keeping depth blur and lighting intact.</string>
-    <!-- Order matches SettingsStore.ShaderQualityMode. -->
-    <string-array name="settings_shader_quality_modes">
-        <item>Mobile Optimized (Recommended)</item>
-        <item>Desktop High</item>
-    </string-array>
-    <string name="settings_target_fps">Frame rate cap</string>
-    <string name="settings_target_fps_subtitle">Auto uses your screen\'s maximum refresh rate (90 Hz on Tab A9+).</string>
-    <string-array name="settings_target_fps_modes">
-        <item>Auto (Panel Max)</item>
-        <item>120 FPS</item>
-        <item>90 FPS</item>
-        <item>60 FPS</item>
-        <item>30 FPS</item>
-    </string-array>
-    <string name="settings_resolution">Render resolution</string>
-    <string name="settings_resolution_subtitle">Native renders at your full panel resolution (1920×1200 on Tab A9+).</string>
-    <string-array name="settings_resolution_modes">
-        <item>Native (Full Res)</item>
-        <item>1080p</item>
-        <item>900p</item>
-        <item>720p</item>
-        <item>540p</item>
-    </string-array>
-    <string name="settings_visual_mode">Visual preset</string>
-    <string name="settings_visual_mode_subtitle">Fun color &amp; clarity themes! Boss Clarity disables heavy blur/grain &amp; lowers camera shake for locked 90 FPS.</string>
-    <string-array name="settings_visual_modes">
-        <item>Classic Pharloom</item>
-        <item>Vibrant Citadel</item>
-        <item>Boss Clarity (Max FPS)</item>
-        <item>Silk &amp; Ink (Noir)</item>
-        <item>Golden Dream</item>
-    </string-array>
-    <string name="settings_blur_quality">Depth blur planes</string>
-    <string name="settings_blur_quality_subtitle">Silksong\'s foreground/background Gaussian blur passes. Reduced or Off saves significant Adreno GPU fillrate.</string>
-    <string-array name="settings_blur_modes">
-        <item>Full</item>
-        <item>Reduced (Faster)</item>
-        <item>Off (Max GPU Headroom)</item>
-    </string-array>
-    <string name="settings_bloom_quality">Bloom &amp; glow</string>
-    <string name="settings_bloom_quality_subtitle">Fast uses low-res single-pass bloom to keep glow while cutting GPU cost.</string>
-    <string-array name="settings_bloom_modes">
-        <item>Full</item>
-        <item>Fast (Low-Res)</item>
-        <item>Off</item>
-    </string-array>
-    <string name="settings_film_grain">Film grain &amp; post-FX</string>
-    <string name="settings_film_grain_subtitle">Remove fullscreen noise grain (Clean) or also chromatic aberration &amp; dithering (Ultra Clean).</string>
-    <string-array name="settings_film_grain_modes">
-        <item>Default</item>
-        <item>Clean (No Grain)</item>
-        <item>Ultra Clean (No Grain / CA)</item>
-    </string-array>
-    <string name="settings_particle_density">Particle density</string>
-    <string name="settings_particle_density_subtitle">Caps simultaneous scene particles during busy boss fights.</string>
-    <string-array name="settings_particle_modes">
-        <item>100% (Full)</item>
-        <item>75%</item>
-        <item>50%</item>
-        <item>25% (Minimal)</item>
-    </string-array>
-    <string name="settings_crisp_textures">Crisp 2D artwork (negative mip bias)</string>
-    <string name="settings_crisp_textures_subtitle">Sharpens hand-drawn sprites and backgrounds on high-DPI screens.</string>
-    <string name="settings_porting_profile">On-device porting speed</string>
-    <string name="settings_porting_profile_subtitle">Fastest prunes unused DLLs, enables Unity Full Generic Sharing, and compiles cold libraries fast (~75-80% faster porting). Applies on next re-port.</string>
-    <string-array name="settings_porting_profiles">
-        <item>Fastest (~80% Faster)</item>
-        <item>Balanced</item>
-        <item>Max Runtime Optimization</item>
-    </string-array>
 
     <!-- Login screen. -->
     <string name="login_title">Sign in to Steam</string>
