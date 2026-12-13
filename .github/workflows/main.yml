@@ -14,7 +14,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Fusionar PR #2 de TheDragonSoft
+      - name: Aplicar solo el commit del PR #2 en 2.4.0
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@github.com"
@@ -22,9 +22,10 @@ jobs:
           U2="TheDragonSoft/SilksongAndroid.git"
           git remote add dragon "${U1}${U2}"
           git fetch dragon pull/2/head:pr2
-          git merge pr2 --allow-unrelated-histories --no-commit --no-edit -X theirs
-          git checkout HEAD -- .github/
+          BASE=$(git merge-base HEAD pr2)
+          git checkout $BASE -- src/ tools/
+          git cherry-pick --no-commit pr2 || git checkout --theirs src/SilksongLauncher.Launcher/app/src/main/kotlin/dev/silksong/launcher/LocalSaveSync.kt
           git add -A
-          git commit -m "Aplicar rootless two-way sync en 2.4.0"
+          git commit -m "Aplicar rootless two-way sync limpio en 2.4.0"
           git push
           
