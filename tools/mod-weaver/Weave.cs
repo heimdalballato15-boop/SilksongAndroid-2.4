@@ -302,17 +302,8 @@ internal sealed class Weave
                     {
                         if (target.IsStatic)
                         {
-                            // What Harmony does: a static original has no
-                            // receiver, so the patch is handed null. Plugins
-                            // that declare __instance out of habit on a static
-                            // target never read it, and are otherwise fine.
-                            if (byRef || want.IsValueType)
-                            {
-                                report.Note($"{Where(patch)} wants __instance as {want.Name}, but {target.Name} is static");
-                                return false;
-                            }
-                            into.Add(Instruction.Create(OpCodes.Ldnull));
-                            continue;
+                            report.Note($"{Where(patch)} wants __instance, but {target.Name} is static");
+                            return false;
                         }
                         if (target.DeclaringType.IsValueType)
                         {

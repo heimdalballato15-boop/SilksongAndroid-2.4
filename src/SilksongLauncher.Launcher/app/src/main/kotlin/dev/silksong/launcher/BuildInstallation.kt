@@ -12,20 +12,12 @@ import java.security.MessageDigest
 object BuildInstallation {
     private fun marker(pkg: File) = File(pkg, ".built")
 
-    private val signatures = java.util.concurrent.ConcurrentHashMap<String, String>()
-
-    /**
-     * [engine] is [UnityFetcher.buildKey]: which engine the game is built
-     * with follows the game's files, so it is asked for each time rather than
-     * fixed per screen. The assets cannot change under a running process, so
-     * the walk over them is done once per engine.
-     */
-    fun signature(assets: AssetManager, engine: String): String = signatures.getOrPut(engine) {
+    fun signature(assets: AssetManager): String {
         val md = MessageDigest.getInstance("SHA-256")
         // The engine is not among the assets -- it is downloaded on the device
-        // -- but a game built against one engine cannot run on another, so a
-        // change of engine must count as a different build.
-        md.update(engine.toByteArray(Charsets.UTF_8))
+        // -- but a game built against one engine cannot run on another, so an
+        // update that changes it must count as a different build.
+        md.update(UnityFetcher.ENGINE.toByteArray(Charsets.UTF_8))
         fun walk(path: String) {
             val names = assets.list(path).orEmpty().sorted()
             if (names.isEmpty()) {
@@ -36,7 +28,7 @@ object BuildInstallation {
         }
         walk("ondevice")
         // Earlier markers could survive an interrupted same-APK mod rebuild.
-        "2|" + md.digest().joinToString("") { "%02x".format(it) }.take(16)
+        return "2|" + md.digest().joinToString("") { "%02x".format(it) }.take(16)
     }
 
     private fun haveOutputs(pkg: File): Boolean {
