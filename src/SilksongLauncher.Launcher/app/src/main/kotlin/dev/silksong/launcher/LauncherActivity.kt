@@ -462,4 +462,333 @@ class LauncherActivity : Activity() {
         spinner: ProgressBar? = null,
         button: Button? = null,
         busyLabel: Int = 0,
-        block: suspe
+        block: suspend () -> Unit,
+    ) {
+        if (cloudJob?.isActive == true) {
+            LauncherLog.log("Cloud op already running — skipping")
+            return
+        }
+        btnPull.isEnabled = false
+        btnPush.isEnabled = false
+        btnLaunch.isEnabled = false
+        spinner?.visibility = View.VISIBLE
+        if (busyLabel != 0) button?.text = getString(busyLabel)
+        cloudJob = uiScope.launch {
+            try {
+                block()
+            } finally {
+                spinner?.visibility = View.GONE
+                // Both, unconditionally: cheaper than remembering which one
+                // was changed, and correct if a future caller changes both.
+                btnPull.text = getString(R.string.action_pull_saves)
+                btnPush.text = getString(R.string.action_push_saves)
+                btnLaunch.isEnabled = true
+                if (creds != null) {
+                    btnPull.isEnabled = true
+                    btnPush.isEnabled = true
+                }
+            }
+        }
+    }
+
+    // ── Launch the game ────────────────────────────────────────────────
+
+    private val buildSignature: String by lazy { BuildInstallation.signature(assets) }
+
+    private fun onLaunchClicked() {
+        if (!ensureBuildReady()) return
+        // Before anything else, because it is the one thing here that changes
+        // what the player is about to run rather than what it will read.
+        if (modsNeedBuilding()) {
+            askAboutMods()
+            return
+        }
+        continueLaunch()
+    }
+
+    /**
+     * Whether the mods folder has moved on from the build that exists.
+     *
+     * Only the folder's contents, never the switches: turning a mod on or off
+     * is applied at startup by the gate the weaver wove around it, so it is
+     * already true of the build sitting on disk. Asking about that would be
+     * offering a twenty-minute rebuild for something that has already
+     * happened.
+     */
+    private fun modsNeedBuilding(): Boolean = try {
+        val out = Il2cppConverter.rootFor(this)
+        Mods.isStale(Mods.dir(this), out, assets)
+    } catch (t: Throwable) {
+        // A folder that cannot be read is not a reason to refuse to play.
+        LauncherLog.log("Could not check the mods folder: $t")
+        false
+    }
+
+    /**
+     * The offer, not the decision.
+     *
+     * "No" launches: a build is twenty minutes and somebody who has just sat
+     * down to play has every right to leave a newly dropped mod until later.
+     * The mod is simply not in the game until they say yes, which is what the
+     * dialog says rather than implies.
+     */
+    private fun askAboutMods() {
+        val mods = Mods.dir(this)
+        val found = try { Mods.all(mods).size } catch (t: Throwable) { 0 }
+        val what = if (found == 1) "A mod has" else "Mods have"
+        android.app.AlertDialog.Builder(this)
+            .setTitle("New mods detected")
+            .setMessage(
+                "$what been added, replaced or removed since the game was last built.\n\n" +
+                    "Mods are compiled into the game, so applying the change means rebuilding. " +
+                    "That takes several minutes — less than the first build, because only what " +
+                    "actually changed is compiled again.\n\n" +
+                    "Rebuild now, or play the build you already have?",
+            )
+            .setPositiveButton("Rebuild") { _, _ ->
+                startActivity(
+                    Intent(this, SetupActivity::class.java)
+                        .putExtra(SetupActivity.EXTRA_REBUILD, true),
+                )
+                finish()
+            }
+            .setNegativeButton("Play anyway") { _, _ -> continueLaunch() }
+            .setCancelable(true)
+            .show()
+    }
+
+    /**
+     * Launch button handler. Steam-style: if auto-pull is on and we're
+     * logged in, sync the latest cloud saves DOWN first (resolving any
+     * conflict via the dialog), then launch — so the player always
+     * starts on the freshest save. Cancelling the conflict aborts the
+     * launch. With auto-pull off or not logged in, we launch straight
+     * away.
+     */
+    private fun continueLaunch() {
+        val c = creds
+        if (c == null || !settings.autoPull) {
+            launchGame()
+            return
+        }
+        runCloudJob(spinPull, btnPull, R.string.action_pull_saves_busy) {
+            LauncherLog.log("Pre-launch sync: pulling latest cloud saves…")
+            if (pullFlow(c, source = "pre-launch")) {
+                launchGame()
+            } else {
+                LauncherLog.log("Launch aborted — unresolved save conflict")
+            }
+        }
+    }
+
+    private fun launchGame() {
+        // The content is not inside the app: it is the depot's own bundle
+        // tree, read through <files>/aa every time the game runs, and the
+        // catalog can point nowhere else. So a depot that has been deleted or
+        // moved is checked for here rather than being discovered by the engine
+        // as an empty world, and the link is remade in case it moved.
+        val depot = DepotLocation.resolve(this)?.takeIf { PlayerImage.depotData(it) != null }
+        if (depot == null) {
+            LauncherLog.log("Launch aborted: the game's files are not on this device")
+            missingGameFiles()
+            return
+        }
+        runCatching { DepotLocation.relink(this, depot) }
+            .onFailure { LauncherLog.log("could not relink the content", it) }
+
+        // The game's process has to be able to load its own activity, and
+        // GameActivity's superclass comes from a dex this app builds on the
+        // device rather than from anything in the APK. When that dex is not
+        // loadable the process dies before onCreate -- before the game has
+        // started any of its own logging -- so the failure looks like the
+        // game "just not opening" and leaves nothing behind. Asked here,
+        // where it can still be fixed, rather than discovered over there,
+        // where it cannot. See UnityDex.repair and issue #24.
+        if (!UnityDex.playerClassesUsable(this)) {
+            repairPlayerClasses()
+            return
+        }
+        startGameActivity()
+    }
+
+    /**
+     * Starts the game, with the checks already made.
+     *
+     * Separate from [launchGame] on purpose, and the separation is load
+     * bearing: the repair below finishes by starting the game, and if it went
+     * back through the check it would find it still failing -- a process that
+     * grafted a bad jar at startup stays that way -- and repair again, and
+     * again. That is not hypothetical; it is what the first version of this
+     * did, several times a second, deleting and re-dexing the jar each time.
+     */
+    private fun startGameActivity() {
+        // Also covers returns from asynchronous cloud sync and dex repair.
+        if (!ensureBuildReady()) return
+        try {
+            LauncherLog.log("Launching $UNITY_ACTIVITY_CLASS")
+            // No FLAG_ACTIVITY_NEW_TASK / CLEAR_TASK and no finish()
+            // here — we want Unity's activity ON TOP of ours in the
+            // same task so the system back stack returns to us on
+            // exit. Our `:launcher` process keeps us alive even
+            // when Unity calls System.exit(0) on quit, so the
+            // returning activity transition is just an OS-driven
+            // resume of the still-living launcher.
+            val intent = Intent().apply {
+                setClassName(packageName, UNITY_ACTIVITY_CLASS)
+            }
+            // Written here rather than when the user changes a setting: this
+            // is the moment the game will read them, so it is the moment they
+            // cannot be stale.
+            settings.exportForGame(this)
+            if (settings.localSaveSync) {
+                btnLaunch.isEnabled = false
+                uiScope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { LocalSaveSync.syncBeforeGame(this@LauncherActivity) }
+                        SaveDir.prepare(this@LauncherActivity)
+                        returningFromGame = true
+                        startActivity(intent)
+                    } catch (t: Throwable) {
+                        returningFromGame = false
+                        LauncherLog.log("Failed to launch game: ${t.message}")
+                    } finally {
+                        btnLaunch.isEnabled = true
+                    }
+                }
+                return
+            }
+            // Same reason, and the more important one: this is the last moment
+            // before the engine owns the save directory. See SaveDir -- the
+            // game promotes a stranded save temp over the real save without
+            // saying so, and clearing them is only possible from out here.
+            SaveDir.prepare(this)
+            returningFromGame = true
+            startActivity(intent)
+        } catch (t: Throwable) {
+            returningFromGame = false
+            LauncherLog.log("Failed to launch game: ${t.message}")
+        }
+    }
+
+    private fun ensureBuildReady(): Boolean {
+        val ready = try {
+            BuildInstallation.isReady(File(filesDir, "pkg"), buildSignature)
+        } catch (e: java.io.IOException) {
+            LauncherLog.log("Could not check the installed build", e)
+            false
+        }
+        if (ready) return true
+        LauncherLog.log("Launch held: the game installation is incomplete or out of date")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("The game needs rebuilding")
+            .setMessage(
+                "A previous build did not finish, or the installed game needs updating for this app.\n\n" +
+                    "Resume the build before playing. Completed conversion and compilation work " +
+                    "will be reused, and your game files and saves are kept.",
+            )
+            .setPositiveButton("Resume build") { _, _ ->
+                startActivity(
+                    Intent(this, SetupActivity::class.java)
+                        .putExtra(SetupActivity.EXTRA_REBUILD, true),
+                )
+                finish()
+            }
+            .setNegativeButton("Not now", null)
+            .show()
+        return false
+    }
+
+    /**
+     * Rebuilds the player classes, then launches -- or says why it cannot.
+     *
+     * A second or two, off the main thread because it dexes, with the launch
+     * button held so it cannot be pressed into a second attempt on top of
+     * this one. Silent when it works: this is a repair the user did not ask
+     * for and does not need to know the details of, and the log has them.
+     */
+    private fun repairPlayerClasses() {
+        if (repairAttempted) {
+            // Once per visit to this screen. Dexing the same jar a third time
+            // will not help, and a repair allowed to retry itself is a loop
+            // waiting for a reason to happen.
+            playerClassesBroken("The player classes could not be made loadable.")
+            return
+        }
+        repairAttempted = true
+        LauncherLog.log("Launch held: the player classes are not loadable")
+        btnLaunch.isEnabled = false
+        uiScope.launch {
+            val problem = withContext(Dispatchers.IO) {
+                UnityDex.repair(this@LauncherActivity)
+            }
+            btnLaunch.isEnabled = true
+            if (problem == null) {
+                // Straight to the start, NOT back through launchGame: see
+                // startGameActivity for why re-checking here loops.
+                startGameActivity()
+            } else {
+                playerClassesBroken(problem)
+            }
+        }
+    }
+
+    /**
+     * The game cannot be started and rebuilding its classes did not help.
+     *
+     * A dialog rather than a log line for the same reason as
+     * [missingGameFiles]: from the outside this is the app declining to open
+     * the game with no explanation. Offering the reset is offering the thing
+     * that used to be the only known cure -- and saying what it costs, since
+     * the depot and the saves are not part of it.
+     */
+    private fun playerClassesBroken(problem: String) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("The game cannot be started")
+            .setMessage(
+                "$problem\n\n" +
+                    "The engine's Java classes are built on this device, and the game " +
+                    "cannot open without them. Resetting the build will make them again. " +
+                    "The game's files and your saves are not affected.",
+            )
+            .setPositiveButton("Reset the build") { _, _ ->
+                startActivity(
+                    Intent(this, SetupActivity::class.java)
+                        .putExtra(SetupActivity.EXTRA_RESET, true),
+                )
+                finish()
+            }
+            .setNegativeButton("Not now", null)
+            .show()
+    }
+
+    /**
+     * The depot has gone since the game was built.
+     *
+     * Worth a dialog rather than a log line, because from the outside this
+     * looks like the app breaking on its own. The content was never copied
+     * into the app -- it is several gigabytes and stays where the user put it
+     * -- so deleting or moving that folder takes the game with it, and nothing
+     * about the built engine says so.
+     *
+     * Nothing else is lost, and saying that matters: the toolchain, the
+     * conversion and the compiled engine are all still there, so restoring the
+     * folder or picking it again is minutes rather than the half hour the
+     * first build took.
+     */
+    private fun missingGameFiles() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("The game's files are missing")
+            .setMessage(
+                "Silksong reads its content straight out of the folder you supplied. " +
+                    "That folder is no longer there, so the game cannot start.\n\n" +
+                    "Put it back, or point the app at it again. Everything else that was " +
+                    "built is still here, so it will not have to be done again.",
+            )
+            .setPositiveButton("Find the files") { _, _ ->
+                startActivity(Intent(this, SetupActivity::class.java))
+                finish()
+            }
+            .setNegativeButton("Not now", null)
+            .show()
+    }
+}

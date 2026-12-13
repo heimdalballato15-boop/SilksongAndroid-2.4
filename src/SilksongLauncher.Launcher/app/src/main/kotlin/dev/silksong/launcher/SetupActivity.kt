@@ -1390,7 +1390,21 @@ class SetupActivity : Activity() {
         // nobody is watching. This costs no permission.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         scope.launch {
-            var depot: File = start
+            val portStart = android.os.SystemClock.elapsedRealtime()
+            suspend fun benchStage(name: String, block: suspend () -> Unit) {
+                val t0 = android.os.SystemClock.elapsedRealtime()
+                try {
+                    block()
+                    LauncherLog.log("[BENCH] stage=$name status=ok ms=${android.os.SystemClock.elapsedRealtime() - t0}")
+                } catch (t: Throwable) {
+                    LauncherLog.log("[BENCH] stage=$name status=error ms=${android.os.SystemClock.elapsedRealtime() - t0}")
+                    throw t
+                }
+            }
+            fun benchSkip(name: String) {
+                LauncherLog.log("[BENCH] stage=$name status=skipped ms=0")
+            }
+
             try {
                 // Before anything is touched. An install that reads its folder
                 // in place is copied at its next build, and one without the
@@ -1420,58 +1434,19 @@ class SetupActivity : Activity() {
                 // ── Step 1: the game ──────────────────────────────────────
                 if (download != null && !DepotFetcher.isPresent(depot)) {
                     setStep(1, "Downloading game files from Steam")
-                    DepotFetcher.download(download, depot, staging).collect { event ->
-                        when (event) {
-                            is DepotFetcher.Event.Progress ->
-                                setBusy(true, "", event.fraction, "${event.bytes / 1024 / 1024} MB")
-                            is DepotFetcher.Event.Status ->
-                                setBusy(true, "", -1f, event.message)
-                            DepotFetcher.Event.Done -> Unit
+                    benchStage("depot_download") {
+                        DepotFetcher.download(download, depot, staging).collect { event ->
+                            when (event) {
+                                is DepotFetcher.Event.Progress ->
+                                    setBusy(true, "", event.fraction, "${event.bytes / 1024 / 1024} MB")
+                                is DepotFetcher.Event.Status ->
+                                    setBusy(true, "", -1f, event.message)
+                                DepotFetcher.Event.Done -> Unit
+                            }
                         }
                     }
-                    // New game files, quite possibly a new version: nothing
-                    // built from the previous ones still counts.
-                    withContext(Dispatchers.IO) { BuildReset.clearGameDerived(out) }
-                }
-                if (copyTo != null) {
-                    setStep(1, "Copying the game files into the app")
-                    // First, not after: nothing built from the old files
-                    // counts once the copy is in, and the generated C++ is
-                    // 1.4 GB the copy can use. The free-space check counted it.
-                    withContext(Dispatchers.IO) { BuildReset.clearGameDerived(out) }
-                    DepotCopy.run(this@SetupActivity, depot)
-                        .collect { setBusy(true, it.step, it.fraction, it.detail) }
-                    depot = copyTo
-                }
-                var unpacking = unpackFrom
-                if (gog) {
-                    setStep(1, "Downloading the game from GOG")
-                    GogFetcher.download(this@SetupActivity)
-                        .collect { setBusy(true, it.step, it.fraction, it.detail) }
-                    val installer = withContext(Dispatchers.IO) { GogFetcher.downloaded(this@SetupActivity) }
-                        ?: throw java.io.IOException("the download from GOG left no installer behind")
-                    val uri = Uri.fromFile(installer)
-                    // From here it is an installer like one the user picked,
-                    // and remembered as one: a port stopped after this point
-                    // unpacks it without downloading anything again.
-                    withContext(Dispatchers.IO) { GogInstaller.choose(this@SetupActivity, uri) }
-                    readyToPortGog = false
-                    setBusy(true, "checking the installer and free space", -1f, "")
-                    val problem = withContext(Dispatchers.IO) {
-                        GogInstaller.problem(this@SetupActivity, uri, Il2cppConverter.sourcesBytes(out))
-                    }
-                    if (problem != null) {
-                        LauncherLog.log("gog: refused before unpacking: $problem")
-                        throw java.io.IOException(problem)
-                    }
-                    unpacking = uri
-                }
-                if (unpacking != null) {
-                    setStep(1, "Unpacking the GOG installer")
-                    // First, for the same reasons as the copy above.
-                    withContext(Dispatchers.IO) { BuildReset.clearGameDerived(out) }
-                    GogInstaller.unpack(this@SetupActivity, unpacking)
-                        .collect { setBusy(true, it.step, it.fraction, it.detail) }
+                } else {
+                    benchSkip("depot_download")
                 }
 
                 // ── Step 2: the supporting tools ──────────────────────────
@@ -1495,15 +1470,29 @@ class SetupActivity : Activity() {
                     LauncherLog.log(
                         "engine: ${UnityFetcher.stampedEngine(unity) ?: "unstamped"} -> ${engine.id}",
                     )
-                    withContext(Dispatchers.IO) {
-                        BuildReset.clearEngine(this@SetupActivity, unity)
-                        UnityFetcher.markCurrent(unity, engine)
+                    setBusy(true, "switching to Unity ${UnityFetcher.UNITY_VERSION}", -1f, "")
+                    benchStage("engine_switch") {
+                        withContext(Dispatchers.IO) {
+                            BuildReset.clearEngine(this@SetupActivity, unity)
+                            UnityFetcher.markCurrent(unity)
+                        }
                     }
+                } else {
+                    benchSkip("engine_switch")
                 }
-                if (!UnityFetcher.isPresent(unity, engineVersion)) {
-                    val engine = withContext(Dispatchers.IO) { UnityFetcher.resolve(engineVersion) }
-                    UnityFetcher.fetch(unity, engine).collect { setBusy(true, it.step, it.fraction, it.detail) }
+                val unityKey = "unity-${UnityFetcher.UNITY_VERSION}"
+                if (!UnityFetcher.isPresent(unity)) {
+                    setBusy(true, "restoring cached Unity tools", -1f, "")
+                    withContext(Dispatchers.IO) { ToolCache.restore(this@SetupActivity, unityKey, unity) }
                 }
+                if (!UnityFetcher.isPresent(unity)) {
+                    benchStage("unity_fetch") {
+                        UnityFetcher.fetch(unity).collect { setBusy(true, it.step, it.fraction, it.detail) }
+                    }
+                } else {
+                    benchSkip("unity_fetch")
+                }
+                withContext(Dispatchers.IO) { ToolCache.save(this@SetupActivity, unityKey, unity) }
                 // The player's Java classes arrive with the module as ordinary
                 // Java bytecode, which ART cannot load. Dexing them here is
                 // what lets the APK ship none of them; it takes a couple of
@@ -1511,7 +1500,11 @@ class SetupActivity : Activity() {
                 // has to be on disk before the game is launched.
                 if (!UnityDex.isBuilt(this@SetupActivity, unity)) {
                     setBusy(true, "preparing the engine", -1f, "")
-                    withContext(Dispatchers.IO) { UnityDex.build(this@SetupActivity, unity) }
+                    benchStage("unity_dex") {
+                        withContext(Dispatchers.IO) { UnityDex.build(this@SetupActivity, unity) }
+                    }
+                } else {
+                    benchSkip("unity_dex")
                 }
                 // Unconditionally, because the fetch above is skipped once the
                 // module is on disk -- and the engine libraries are installed
@@ -1520,12 +1513,19 @@ class SetupActivity : Activity() {
                 // reset in BuildReset, by design) would otherwise leave them
                 // gone for good, and the game dies at startup saying only that
                 // the hardware is unsupported. No-op when they are current.
-                stagingDir?.let { staging ->
-                    withContext(Dispatchers.IO) { UnityFetcher.ensureEngineStaged(unity, staging) }
+                benchStage("engine_stage") {
+                    stagingDir?.let { staging ->
+                        withContext(Dispatchers.IO) { UnityFetcher.ensureEngineStaged(unity, staging) }
+                    }
+                    if (stagingDir?.listFiles()?.isNotEmpty() == true) {
+                        setBusy(true, "installing the engine", -1f, "")
+                        withContext(Dispatchers.IO) { moveStaged() }
+                    }
                 }
-                if (stagingDir?.listFiles()?.isNotEmpty() == true) {
-                    setBusy(true, "installing the engine", -1f, "")
-                    withContext(Dispatchers.IO) { moveStaged() }
+                val toolsKey = "toolchain-r27c-${if ("x86_64" in android.os.Build.SUPPORTED_ABIS) "x86_64" else "aarch64"}"
+                if (!ToolchainFetcher.isPresent(tools)) {
+                    setBusy(true, "restoring cached compiler", -1f, "")
+                    withContext(Dispatchers.IO) { ToolCache.restore(this@SetupActivity, toolsKey, tools) }
                 }
                 // Most of Unity's module is for other players and other CPUs.
                 // Every build, because a module fetched by an older version of
@@ -1535,9 +1535,16 @@ class SetupActivity : Activity() {
                         .onFailure { LauncherLog.log("unity: could not prune the Android module", it) }
                 }
                 if (!ToolchainFetcher.isPresent(tools)) {
-                    ToolchainFetcher.fetch(tools).collect { setBusy(true, it.step, it.fraction, it.detail) }
+                    benchStage("toolchain_fetch") {
+                        ToolchainFetcher.fetch(tools).collect { setBusy(true, it.step, it.fraction, it.detail) }
+                    }
+                } else {
+                    benchSkip("toolchain_fetch")
                 }
-                MonoRuntime.stage(this@SetupActivity).collect { setBusy(true, it.step, it.fraction, it.detail) }
+                withContext(Dispatchers.IO) { ToolCache.save(this@SetupActivity, toolsKey, tools) }
+                benchStage("mono_stage") {
+                    MonoRuntime.stage(this@SetupActivity).collect { setBusy(true, it.step, it.fraction, it.detail) }
+                }
 
                 if (PlayerImage.depotData(depot) == null) {
                     throw java.io.IOException("the game's files are not on this device")
@@ -1562,42 +1569,65 @@ class SetupActivity : Activity() {
                 // ── Step 3: building ──────────────────────────────────────
                 setStep(buildStep, "Building Silksong")
                 if (!PackageCompiler.isPresent(out)) {
-                    PackageCompiler.compile(unity, depot, this@SetupActivity, out).collect { setBusy(true, it.step, it.fraction, it.detail) }
+                    benchStage("pkg_input_system") {
+                        PackageCompiler.compile(unity, depot, this@SetupActivity, out).collect { setBusy(true, it.step, it.fraction, it.detail) }
+                    }
+                } else {
+                    benchSkip("pkg_input_system")
                 }
                 // Always rebuilt: these are ours and change with the app, and
                 // they are a few seconds to compile.
                 // Ordered before the patches deliberately, as an experiment
                 // turned permanent: see below.
-                PackageCompiler.compileIo(unity, depot, this@SetupActivity, out, assets)
-                    .collect { setBusy(true, it.step, it.fraction, it.detail) }
-                PackageCompiler.compilePatches(unity, depot, this@SetupActivity, out, assets)
-                    .collect { setBusy(true, it.step, it.fraction, it.detail) }
+                benchStage("pkg_safe_io") {
+                    PackageCompiler.compileIo(unity, depot, this@SetupActivity, out, assets)
+                        .collect { setBusy(true, it.step, it.fraction, it.detail) }
+                }
+                benchStage("pkg_patches") {
+                    PackageCompiler.compilePatches(unity, depot, this@SetupActivity, out, assets)
+                        .collect { setBusy(true, it.step, it.fraction, it.detail) }
+                }
                 // The BepInEx shims, on the same terms and for the same
                 // reason: they are ours, they change with the app, and they
                 // have to be compiled against the user's own depot.
-                PackageCompiler.compileShims(unity, depot, this@SetupActivity, out, assets)
-                    .collect { setBusy(true, it.step, it.fraction, it.detail) }
-                val mods = Mods.dir(this@SetupActivity)
-                withContext(Dispatchers.IO) { Mods.ensure(mods) }
-                if (!Il2cppConverter.isPresent(out) || Il2cppConverter.isStale(out, mods, assets)) {
-                    Il2cppConverter.convert(unity, depot, this@SetupActivity, out, mods, assets)
+                benchStage("pkg_shims") {
+                    PackageCompiler.compileShims(unity, depot, this@SetupActivity, out, assets)
                         .collect { setBusy(true, it.step, it.fraction, it.detail) }
                 }
-                NativeBuild.build(unity, tools, out, assets, install = engineDir)
-                    .collect { setBusy(true, it.step, it.fraction, it.detail) }
+                val portingProfile = SettingsStore(this@SetupActivity).portingProfile
+                val mods = Mods.dir(this@SetupActivity)
+                withContext(Dispatchers.IO) { Mods.ensure(mods) }
+                if (!Il2cppConverter.isPresent(out) || Il2cppConverter.isStale(out, mods, assets, portingProfile)) {
+                    benchStage("il2cpp_convert") {
+                        Il2cppConverter.convert(unity, depot, this@SetupActivity, out, mods, assets, portingProfile)
+                            .collect { setBusy(true, it.step, it.fraction, it.detail) }
+                    }
+                } else {
+                    benchSkip("il2cpp_convert")
+                }
+                benchStage("native_build") {
+                    NativeBuild.build(unity, tools, out, assets, install = engineDir, profile = portingProfile)
+                        .collect { setBusy(true, it.step, it.fraction, it.detail) }
+                }
                 // Both of these are skipped when the image already matches
                 // what they would produce, which is every build where the
                 // conversion had nothing to do. Together they are a full
                 // re-copy of the depot's serialized data and a 55 MB zip.
                 if (PlayerImage.isCurrent(out, pkgDir, depot)) {
                     LauncherLog.log("player image is current; not rebuilding or repacking")
+                    benchSkip("player_image_build")
+                    benchSkip("player_image_install")
                 } else {
-                    PlayerImage.build(unity, depot, this@SetupActivity, out, assets, PlayerImage.contentRootFor(this@SetupActivity))
-                        .collect { setBusy(true, it.step, it.fraction, it.detail) }
+                    benchStage("player_image_build") {
+                        PlayerImage.build(unity, depot, this@SetupActivity, out, assets, PlayerImage.contentRootFor(this@SetupActivity))
+                            .collect { setBusy(true, it.step, it.fraction, it.detail) }
+                    }
                     setBusy(true, "packing the player image", -1f, "")
-                    withContext(Dispatchers.IO) {
-                        PlayerImage.install(out, pkgDir, filesDir, depot)
-                        PlayerImage.markCurrent(out, depot)
+                    benchStage("player_image_install") {
+                        withContext(Dispatchers.IO) {
+                            PlayerImage.install(out, pkgDir, filesDir, depot)
+                            PlayerImage.markCurrent(out, depot)
+                        }
                     }
                 }
                 // Always: the link is in internal storage, so it can go missing
@@ -1605,8 +1635,10 @@ class SetupActivity : Activity() {
                 // process is left the same answer, so it can remake the link
                 // itself if it comes back and finds it gone.
                 withContext(Dispatchers.IO) { DepotLocation.relink(this@SetupActivity, depot) }
-                PlayerImage.retargetContent(depot, this@SetupActivity, out, assets)
-                    .collect { setBusy(true, it.step, it.fraction, it.detail) }
+                benchStage("content_retarget") {
+                    PlayerImage.retargetContent(depot, this@SetupActivity, out, assets)
+                        .collect { setBusy(true, it.step, it.fraction, it.detail) }
+                }
 
                 // Last, and only on the way out of a run that got here: this
                 // is what makes the build count as finished.
@@ -1615,20 +1647,12 @@ class SetupActivity : Activity() {
                     BuildInstallation.complete(pkgDir, buildSignature)
                 }
 
-                // What the build leaves behind and nothing reads again; see
-                // BuildReset.clearIntermediates. After the build counts as
-                // finished, so that failing here costs space and nothing else.
-                setBusy(true, "cleaning up", -1f, "")
-                withContext(Dispatchers.IO) {
-                    runCatching { BuildReset.clearIntermediates(out) }
-                        .onSuccess { LauncherLog.log("cleanup: freed ${it / 1024 / 1024} MB of build intermediates") }
-                        .onFailure { LauncherLog.log("cleanup: could not delete the build intermediates", it) }
-                }
-
+                LauncherLog.log("[BENCH] stage=port_total status=ok ms=${android.os.SystemClock.elapsedRealtime() - portStart}")
                 readyToPort = false
                 pendingCreds = null
                 say("The game is ready.")
             } catch (t: Throwable) {
+                LauncherLog.log("[BENCH] stage=port_total status=error ms=${android.os.SystemClock.elapsedRealtime() - portStart}")
                 LauncherLog.log("Setup failed", t)
                 // GOG has dropped the sign-in: back to the screen that asks
                 // for it, not one whose Start button would fail the same way.
