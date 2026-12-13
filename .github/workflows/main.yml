@@ -14,20 +14,22 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Restaurar 2.4.0 e inyectar PR #2 completo
+      - name: Restaurar 2.4.0 oficial y aplicar PR #2
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@github.com"
-          BASE_24=$(git log --grep="2.4" -n 1 --format="%H")
-          if [ -z "$BASE_24" ]; then BASE_24=$(git rev-list --max-parents=0 HEAD); fi
-          git checkout $BASE_24 -- src/ tools/
-          git rm -f src/SilksongLauncher.Launcher/app/src/main/kotlin/dev/silksong/launcher/LocalSaveSync.kt || true
-          U1="https://github.com/"
-          U2="TheDragonSoft/SilksongAndroid/"
-          curl -L "${U1}${U2}pull/2.patch" -o pr2.patch
-          git apply --3way --reject pr2.patch || true
+          HOST="https://github.com"
+          git remote add upstream "${HOST}/jakobkhansen/SilksongAndroid.git"
+          git remote add dragon "${HOST}/TheDragonSoft/SilksongAndroid.git"
+          git fetch upstream --tags
+          git fetch dragon master pull/2/head:pr2
+          git checkout upstream/v2.4.0 -- src/ tools/
+          git clean -fd src/ tools/
+          BASE_PR=$(git merge-base dragon/master pr2)
+          git diff $BASE_PR pr2 > pr2.patch
+          git apply --3way pr2.patch
           rm -f pr2.patch
           git add -A
-          git commit -m "Integrar PR #2 limpio en base 2.4.0" || true
+          git commit -m "Aplicar rootless two-way sync limpio en v2.4.0"
           git push
           
