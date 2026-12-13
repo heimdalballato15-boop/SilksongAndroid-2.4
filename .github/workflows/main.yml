@@ -14,7 +14,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Restaurar 2.4.0 oficial y aplicar PR #2
+      - name: Aplicar solo los 7 archivos del PR #2 en v2.4.0
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@github.com"
@@ -22,13 +22,16 @@ jobs:
           git remote add upstream "${HOST}/jakobkhansen/SilksongAndroid.git"
           git remote add dragon "${HOST}/TheDragonSoft/SilksongAndroid.git"
           git fetch upstream --tags
-          git fetch dragon main pull/2/head:pr2
+          git fetch dragon pull/2/head:pr2
           git checkout v2.4.0 -- src/ tools/
           git clean -fd src/ tools/
-          git diff v2.2.0 pr2 -- src/ tools/ > pr2.patch
-          git apply --3way pr2.patch
-          rm -f pr2.patch
+          PR_COMMIT=$(git log pr2 --grep="rootless" -n 1 --format="%H")
+          if [ -z "$PR_COMMIT" ]; then PR_COMMIT=$(git rev-parse pr2); fi
+          git cherry-pick --no-commit -X ours $PR_COMMIT || true
+          git checkout pr2 -- src/SilksongLauncher.Launcher/app/src/main/kotlin/dev/silksong/launcher/LocalSaveSync.kt
+          git reset HEAD -- src/SilksongLauncher.Launcher/app/src/main/kotlin/dev/silksong/launcher/SetupActivity.kt src/SilksongLauncher.Launcher/app/src/main/kotlin/dev/silksong/launcher/PlayerImage.kt || true
+          git checkout v2.4.0 -- src/SilksongLauncher.Launcher/app/src/main/kotlin/dev/silksong/launcher/SetupActivity.kt src/SilksongLauncher.Launcher/app/src/main/kotlin/dev/silksong/launcher/PlayerImage.kt || true
           git add -A
-          git commit -m "Aplicar rootless two-way sync limpio en v2.4.0"
+          git commit -m "Aplicar PR #2 limpio sobre v2.4.0"
           git push
           
