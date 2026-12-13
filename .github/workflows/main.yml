@@ -1,0 +1,31 @@
+name: Aplicar Parche Guardado
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configurar Git y aplicar PR #2
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@github.com"
+          git reset --hard HEAD~2
+          U1="https://github.com/"
+          U2="TheDragonSoft/SilksongAndroid/"
+          U3="pull/2.patch"
+          curl -L "${U1}${U2}${U3}" -o pr2.patch
+          git apply --3way pr2.patch
+          rm pr2.patch
+          git add -A
+          git commit -m "Aplicar rootless two-way sync en 2.4.0"
+          git push
+          
