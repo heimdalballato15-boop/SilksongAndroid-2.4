@@ -14,24 +14,20 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Restaurar 2.4.0 e inyectar PR #2 limpio
+      - name: Restaurar 2.4.0 e inyectar PR #2 completo
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@github.com"
           BASE_24=$(git log --grep="2.4" -n 1 --format="%H")
           if [ -z "$BASE_24" ]; then BASE_24=$(git rev-list --max-parents=0 HEAD); fi
           git checkout $BASE_24 -- src/ tools/
+          git rm -f src/SilksongLauncher.Launcher/app/src/main/kotlin/dev/silksong/launcher/LocalSaveSync.kt || true
           U1="https://github.com/"
-          U2="TheDragonSoft/SilksongAndroid"
-          git remote add dragon "${U1}${U2}.git"
-          git fetch dragon pull/2/head:pr2
-          git show pr2:src/SilksongLauncher.Launcher/app/src/main/kotlin/dev/silksong/launcher/LocalSaveSync.kt > src/SilksongLauncher.Launcher/app/src/main/kotlin/dev/silksong/launcher/LocalSaveSync.kt
-          git diff pr2~1 pr2 -- tools/depot-to-apk/shell/GameActivity.java | git apply --3way || true
-          git diff pr2~1 pr2 -- src/SilksongLauncher.Launcher/app/src/main/res/ | git apply --3way || true
-          git diff pr2~1 pr2 -- src/SilksongLauncher.Launcher/app/src/main/kotlin/dev/silksong/launcher/SettingsStore.kt | git apply --3way || true
-          git diff pr2~1 pr2 -- src/SilksongLauncher.Launcher/app/src/main/kotlin/dev/silksong/launcher/SettingsActivity.kt | git apply --3way || true
-          git diff pr2~1 pr2 -- src/SilksongLauncher.Launcher/app/src/main/kotlin/dev/silksong/launcher/LauncherActivity.kt | git apply --3way || true
+          U2="TheDragonSoft/SilksongAndroid/"
+          curl -L "${U1}${U2}pull/2.patch" -o pr2.patch
+          git apply --3way --reject pr2.patch || true
+          rm -f pr2.patch
           git add -A
-          git commit -m "Integrar PR #2 limpio en base 2.4.0"
+          git commit -m "Integrar PR #2 limpio en base 2.4.0" || true
           git push
           
