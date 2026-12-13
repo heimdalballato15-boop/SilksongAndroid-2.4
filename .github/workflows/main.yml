@@ -25,8 +25,7 @@ jobs:
           git fetch dragon main pull/2/head:pr2
           git checkout v2.4.0 -- src/ tools/
           git clean -fd src/ tools/
-          BASE_PR=$(git merge-base dragon/main pr2)
-          git diff $BASE_PR pr2 > pr2.patch
+          git diff v2.2.0 pr2 -- src/ tools/ > pr2.patch
           git apply --3way pr2.patch
           rm -f pr2.patch
           git add -A
