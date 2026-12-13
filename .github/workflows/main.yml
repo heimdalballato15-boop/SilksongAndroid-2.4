@@ -29,9 +29,10 @@ jobs:
           if [ -z "$PR_COMMIT" ]; then PR_COMMIT=$(git rev-parse pr2); fi
           git cherry-pick --no-commit -X ours $PR_COMMIT || true
           git checkout pr2 -- src/SilksongLauncher.Launcher/app/src/main/kotlin/dev/silksong/launcher/LocalSaveSync.kt
+          git checkout pr2 -- tools/depot-to-apk/shell/GameActivity.java
           git reset HEAD -- src/SilksongLauncher.Launcher/app/src/main/kotlin/dev/silksong/launcher/SetupActivity.kt src/SilksongLauncher.Launcher/app/src/main/kotlin/dev/silksong/launcher/PlayerImage.kt || true
           git checkout v2.4.0 -- src/SilksongLauncher.Launcher/app/src/main/kotlin/dev/silksong/launcher/SetupActivity.kt src/SilksongLauncher.Launcher/app/src/main/kotlin/dev/silksong/launcher/PlayerImage.kt || true
           git add -A
-          git commit -m "Aplicar PR #2 limpio sobre v2.4.0"
+          git commit -m "Aplicar PR #2 completo sobre v2.4.0"
           git push
           
