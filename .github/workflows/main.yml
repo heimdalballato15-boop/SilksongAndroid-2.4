@@ -23,7 +23,7 @@ jobs:
           git remote add dragon "${HOST}/TheDragonSoft/SilksongAndroid.git"
           git fetch upstream --tags
           git fetch dragon main pull/2/head:pr2
-          git checkout upstream/v2.4.0 -- src/ tools/
+          git checkout v2.4.0 -- src/ tools/
           git clean -fd src/ tools/
           BASE_PR=$(git merge-base dragon/main pr2)
           git diff $BASE_PR pr2 > pr2.patch
