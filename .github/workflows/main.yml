@@ -18,15 +18,13 @@ jobs:
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@github.com"
-          git checkout HEAD~4 -- src/ tools/
-          git reset --hard
-          git clean -fd src/ tools/
           U1="https://github.com/"
           U2="TheDragonSoft/SilksongAndroid.git"
           git remote add dragon "${U1}${U2}"
           git fetch dragon pull/2/head:pr2
-          git merge pr2 --allow-unrelated-histories --no-edit -X theirs
+          git merge pr2 --allow-unrelated-histories --no-commit --no-edit -X theirs
+          git checkout HEAD -- .github/
           git add -A
-          git commit -m "Aplicar rootless two-way sync en 2.4.0" || true
+          git commit -m "Aplicar rootless two-way sync en 2.4.0"
           git push
           
